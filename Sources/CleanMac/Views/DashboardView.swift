@@ -55,9 +55,7 @@ struct DashboardView: View {
                 try? await Task.sleep(for: .seconds(2))
             }
         }
-        .trashConfirmation(isPresented: $confirmClean, count: model.junk.selectedItems.count, size: model.junk.selectedSize) {
-            model.junk.clean()
-        }
+        .junkConfirmation(isPresented: $confirmClean, model: model.junk)
     }
 
     private var pressureColor: Color {

@@ -203,6 +203,48 @@ final class AppFlowTests: XCTestCase {
         XCTAssertNil(app.apps.chosen)
     }
 
+    func testChoosingAnAppLeavesOutDataOfOtherListedApps() async throws {
+        func info(_ name: String, _ id: String) -> AppInfo {
+            AppInfo(url: home.appendingPathComponent("Applications/\(name).app"), name: name, bundleID: id, version: "", size: 0, lastUsed: nil)
+        }
+        try write("Library/Preferences/com.e2e.flow.plist", data: random(100))
+        try write("Library/Preferences/com.e2e.flow.beta.plist", data: random(100))
+        let main = info("E2E", "com.e2e.flow")
+        app.apps.apps = [main, info("E2E Beta", "com.e2e.flow.beta")]
+        app.apps.choose(main)
+        while app.apps.isLoadingLeftovers { try await Task.sleep(for: .milliseconds(20)) }
+        XCTAssertEqual(app.apps.leftovers.map(\.url.lastPathComponent), ["com.e2e.flow.plist"])
+    }
+
+    func testConfirmationSaysWhatCannotBeUndone() throws {
+        let saved = AppLanguage.current
+        AppLanguage.current = .english
+        defer { AppLanguage.current = saved }
+        let snapshot = JunkItem(url: URL(fileURLWithPath: "/snapshot"), name: "s", size: 0, inUse: false, isSystem: true, snapshot: "2026-01-31-120000")
+        let cache = JunkItem(url: home.appendingPathComponent("cache"), name: "c", size: 10, inUse: false)
+        app.junk.categories = [
+            JunkCategory(id: "snapshots", title: "", detail: "", symbol: "clock", defaultSelected: false, permanent: true, items: [snapshot]),
+            JunkCategory(id: "user-cache", title: "", detail: "", symbol: "trash", defaultSelected: true, permanent: false, items: [cache]),
+        ]
+        app.junk.hasScanned = true
+        app.junk.selected = [snapshot.id]
+        XCTAssertFalse(app.junk.selectionIncludesTrash)
+        XCTAssertEqual(app.junk.selectedSystemCount, 0, "a snapshot can't be put back, so it isn't counted with items that can")
+        XCTAssertTrue(junkConfirmationText(for: app.junk).contains("permanently"))
+        XCTAssertFalse(junkConfirmationText(for: app.junk).contains("restore them"), "nothing here can be restored")
+        app.junk.selected = [snapshot.id, cache.id]
+        XCTAssertTrue(junkConfirmationText(for: app.junk).contains("restore them"))
+        try render(.junk)
+
+        var moved = CleanResult(), deleted = CleanResult()
+        moved.count = 1
+        deleted.count = 2
+        moved.merge(deleted)
+        app.report(moved, deleted: deleted)
+        XCTAssertTrue(try XCTUnwrap(app.banner).message.contains("Moved 1 items"))
+        XCTAssertTrue(try XCTUnwrap(app.banner).message.contains("Permanently deleted 2 items"))
+    }
+
     func testRunningAppDataAndRiskyCategoriesStartUnchecked() throws {
         let scanner = JunkScanner(home: home, runningBundleIDs: ["com.running.app"]) { _ in true }
         try write("Library/Caches/com.running.app/x", data: random(1000))

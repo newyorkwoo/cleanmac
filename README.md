@@ -19,7 +19,7 @@
 ```sh
 scripts/package.sh --install   # 建置、產生 dist/CleanMac.dmg 並安裝（請先結束 App）
 scripts/package.sh             # 只產生 .app 和 .dmg
-swift test                     # 執行測試
+swift test                     # 執行測試（需要完整的 Xcode）
 ```
 
 腳本會用這台 Mac 上的 Apple Development 憑證簽署，所以重新建置後不必重新授權；沒有憑證時會改用臨時簽署。
@@ -37,7 +37,7 @@ swift test                     # 執行測試
 | 功能 | 說明 |
 | --- | --- |
 | 智慧掃瞄 | 一次檢查勾選的項目，並顯示磁碟、記憶體與 CPU 狀態 |
-| 垃圾檔案 | 快取、記錄檔、Xcode 與開發工具快取、舊安裝檔、iOS 備份，以及已移除軟體的深層殘留：`~/Library` 與 `/Library` 中的設定、支援檔案、容器、輔助工具，和指向已刪除程式的背景服務。同一開發者仍有安裝的軟體、命令列工具與 macOS 內建項目不會列入 |
+| 垃圾檔案 | 快取、記錄檔、Xcode 與開發工具快取、舊安裝檔、iOS 備份，以及已移除軟體的深層殘留：`~/Library` 與 `/Library` 中的設定、支援檔案、容器、輔助工具，和指向已刪除程式的背景服務。同一開發者仍有安裝的軟體、命令列工具與 macOS 內建項目不會列入。也會列出不必要的系統資料：`/Library` 的快取、記錄檔與診斷報告、macOS 安裝程式、iPhone／iPad 韌體，以及 Time Machine 本機快照，預設都不勾選 |
 | 大型檔案 | 依大小或日期列出個人檔案 |
 | 重複檔案 | 以 SHA-256 比對內容，每組至少保留一份 |
 | 相似照片 | 以裝置端 Vision 分析找出近乎相同的照片 |
@@ -52,16 +52,17 @@ swift test                     # 執行測試
 ## 安全設計
 
 - 掃瞄不會刪除檔案，清理前一定會先確認。
-- 除了垃圾桶類別和檔案粉碎，所有清理都是移到垃圾桶，可以救回。
+- 除了垃圾桶類別、Time Machine 本機快照和檔案粉碎，所有清理都是移到垃圾桶，可以救回。
 - 所有刪除都經過 `PathGuard`，會拒絕系統路徑、家目錄主要資料夾、鑰匙圈和 `.ssh` 等位置。
 - 不會跟隨符號連結，也不會讀取尚未下載的雲端檔案。
-- 解除安裝是唯一會動到 `/Library` 的清理：只處理 bundle ID、完整 App 名稱或背景服務設定明確對應到該 App 的項目，不碰 Apple 的項目，並且需要管理者密碼。系統項目同樣移到垃圾桶，要放回時也需要密碼。
+- 只有解除安裝和垃圾檔案會動到 `/Library`，不碰 Apple 的項目，並且需要管理者密碼。解除安裝只處理 bundle ID、完整 App 名稱或背景服務設定明確對應到該 App 的項目，屬於其他已安裝 App 的資料會保留。系統項目同樣移到垃圾桶，要放回時也需要密碼。
 
 ## 限制
 
 - 安全檢查不是防毒軟體，沒有惡意程式資料庫，只比對已知廣告軟體名稱和可疑特徵。
 - 第三方 App 的更新只檢查 Homebrew，不檢查其他來源。
 - 檔案粉碎在 SSD／APFS 上無法保證物理抹除，敏感資料請搭配 FileVault。
+- 刪除 Time Machine 本機快照後無法復原，也無法事先得知能釋放多少空間。
 - `purge` 只清除檔案快取。macOS 本來就會自動管理記憶體，效果通常短暫。
 - 自動清除記憶體會在 `/etc/sudoers.d/cleanmac-purge` 加入一條規則，只允許目前帳號不需密碼執行 `/usr/sbin/purge`。可在設定中按「移除授權」刪除；刪除 CleanMac 前也請先移除。
 - 內建於 App 中的背景項目（SMAppService）無法在此列出，請到系統設定調整。
@@ -91,7 +92,7 @@ Use the picker at the bottom left of the sidebar to switch between 繁體中文,
 | Feature | Description |
 | --- | --- |
 | Smart Scan | Checks all selected items at once and shows disk, memory and CPU status |
-| Junk Files | Caches, logs, Xcode and developer tool caches, old installers, iOS backups, and deep leftovers of removed software: settings, support files, containers and helper tools in `~/Library` and `/Library`, plus background services pointing to deleted programs. Software whose developer still has something installed, command-line tools and macOS's own items are left alone |
+| Junk Files | Caches, logs, Xcode and developer tool caches, old installers, iOS backups, and deep leftovers of removed software: settings, support files, containers and helper tools in `~/Library` and `/Library`, plus background services pointing to deleted programs. Software whose developer still has something installed, command-line tools and macOS's own items are left alone. Also lists unneeded system data: caches, logs and diagnostic reports in `/Library`, macOS installers, iPhone and iPad firmware, and Time Machine local snapshots (deleted permanently). All of these start unchecked |
 | Large Files | Lists personal files by size or date |
 | Duplicate Files | Compares contents with SHA-256 and keeps at least one copy in each group |
 | Similar Photos | Finds near-identical photos using on-device Vision analysis |

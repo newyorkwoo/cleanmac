@@ -123,7 +123,7 @@ public enum SecurityAuditor {
 
     static func inspect(_ item: StartupItem) -> SecurityFinding? {
         guard item.domain != .loginItem else { return nil }
-        let haystack = (item.label + " " + (item.program ?? "") + " " + (item.plistURL?.lastPathComponent ?? ""))
+        let haystack = ([item.label, item.program ?? "", item.plistURL?.lastPathComponent ?? ""] + item.arguments).joined(separator: " ")
             .lowercased().replacingOccurrences(of: " ", with: "")
         if let name = knownAdware.first(where: haystack.contains) {
             return .init(group: L("開機項目"), title: item.displayName,
@@ -132,30 +132,47 @@ public enum SecurityAuditor {
         }
         guard !item.disabled, let program = item.program else { return nil }
 
-        if !FileManager.default.fileExists(atPath: program) {
-            return .init(group: L("開機項目"), title: item.displayName,
-                         detail: L("指向不存在的程式，可能是已移除 App 的殘留。\n%@", program), severity: .info, startupItem: item)
+        // An interpreter is judged together with the script or code it is told to run.
+        var files = [program]
+        var mentioned: [String] = []
+        switch LaunchTarget.resolve(program: program, arguments: item.arguments) {
+        case .program: break
+        case .script(let path): files.append(path)
+        case .inline(let code): mentioned = LaunchTarget.paths(in: code)
         }
-        let parts = program.lowercased().split(separator: "/")
-        let hidden = parts.contains { $0.hasPrefix(".") }
-        let temporary = program.hasPrefix("/tmp/") || program.hasPrefix("/private/tmp/")
-            || program.hasPrefix("/var/tmp/") || program.hasPrefix("/Users/Shared/")
-        if hidden || temporary {
+
+        if let path = files.first(where: { isSuspiciousLocation($0) && FileManager.default.fileExists(atPath: $0) })
+            ?? mentioned.first(where: isSuspiciousLocation) {
             return .init(group: L("開機項目"), title: item.displayName,
-                         detail: L("從隱藏或共用的暫存位置啟動，這是惡意程式常見的手法，請確認是否為你安裝。\n%@", program),
+                         detail: L("從隱藏或共用的暫存位置啟動，這是惡意程式常見的手法，請確認是否為你安裝。\n%@", path),
                          severity: .warning, startupItem: item)
         }
-        switch signature(of: URL(fileURLWithPath: program)) {
-        case .invalid:
+        // A relative script path depends on the job's working directory, so it can't be checked.
+        if let missing = files.first(where: { ($0 == program || $0.hasPrefix("/")) && !FileManager.default.fileExists(atPath: $0) }) {
             return .init(group: L("開機項目"), title: item.displayName,
-                         detail: L("程式簽章無效，可能被修改過。\n%@", program), severity: .warning, startupItem: item)
-        case .unsigned, .adHoc:
-            return .init(group: L("開機項目"), title: item.displayName,
-                         detail: L("程式沒有開發者簽章。腳本和 Homebrew 工具常是如此，若不認得再處理。\n%@", program),
-                         severity: .info, startupItem: item)
-        case .developerSigned, .missing:
-            return nil
+                         detail: L("指向不存在的程式，可能是已移除 App 的殘留。\n%@", missing), severity: .info, startupItem: item)
         }
+        var unsigned: String?
+        for path in files where path.hasPrefix("/") {
+            switch signature(of: URL(fileURLWithPath: path)) {
+            case .invalid:
+                return .init(group: L("開機項目"), title: item.displayName,
+                             detail: L("程式簽章無效，可能被修改過。\n%@", path), severity: .warning, startupItem: item)
+            case .unsigned, .adHoc: unsigned = path
+            case .developerSigned, .missing: break
+            }
+        }
+        return unsigned.map { path in
+            .init(group: L("開機項目"), title: item.displayName,
+                  detail: L("程式沒有開發者簽章。腳本和 Homebrew 工具常是如此，若不認得再處理。\n%@", path),
+                  severity: .info, startupItem: item)
+        }
+    }
+
+    /// Hidden folders, and folders any account can write to.
+    static func isSuspiciousLocation(_ path: String) -> Bool {
+        path.split(separator: "/").contains { $0.hasPrefix(".") && $0 != "." && $0 != ".." }
+            || ["/tmp/", "/private/tmp/", "/var/tmp/", "/private/var/tmp/", "/Users/Shared/"].contains(where: path.hasPrefix)
     }
 
     private static func inspect(_ app: AppInfo) -> SecurityFinding? {

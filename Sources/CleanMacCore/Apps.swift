@@ -172,8 +172,12 @@ public enum AppInventory {
     /// Finds data belonging to an app. Matching stays strict (the exact bundle ID, its
     /// children, the exact app name, or a launchd job that names the app) so other apps' data
     /// is not swept up. Apple's apps get no system-level matches, since those folders are the OS's.
+    ///
+    /// `installedApps` are the apps on this Mac. An ID can start with another app's, as
+    /// "com.google.Chrome.canary" does with Chrome's, and what belongs to an installed app stays.
     public static func leftovers(
         for app: AppInfo,
+        installedApps: [AppInfo] = [],
         home: URL = FileManager.default.homeDirectoryForCurrentUser,
         systemRoot: URL = URL(fileURLWithPath: "/Library")
     ) -> [LeftoverItem] {
@@ -184,8 +188,15 @@ public enum AppInventory {
         let allowPrefix = id.split(separator: ".").count >= 3 && !isApple
         let nameFolders: Set<String> = ["Application Support", "Caches", "Logs"]
 
+        let otherIDs = installedApps.filter { $0.url.path != app.url.path }.map { $0.bundleID.lowercased() }
+        // Another copy of the same app uses the same data, so all of it is still needed.
+        if otherIDs.contains(id) { return [] }
+        let nestedIDs = otherIDs.filter { $0.hasPrefix(id + ".") }
+
         func matchesID(_ candidate: String) -> Bool {
-            candidate == id || (allowPrefix && candidate.hasPrefix(id + "."))
+            if candidate == id { return true }
+            return allowPrefix && candidate.hasPrefix(id + ".")
+                && !nestedIDs.contains { candidate == $0 || candidate.hasPrefix($0 + ".") }
         }
 
         func matches(_ url: URL, in folder: String) -> Bool {

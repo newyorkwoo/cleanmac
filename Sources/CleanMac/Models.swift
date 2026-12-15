@@ -95,7 +95,8 @@ final class AppModel {
         page = saved ?? .dashboard
     }
 
-    func report(_ result: CleanResult, shredded: Bool = false, offerEmptyTrash: Bool = true) {
+    /// `deleted` is the part of `result` that was removed for good instead of moved to the Trash.
+    func report(_ result: CleanResult, deleted: CleanResult = CleanResult(), shredded: Bool = false, offerEmptyTrash: Bool = true) {
         lastResult = result
         prune(removedPaths: result.removedPaths)
         let bytes = formatBytes(result.bytes)
@@ -105,7 +106,9 @@ final class AppModel {
         } else if shredded {
             summary = L("已粉碎 %@ 個項目（%@）。", result.count, bytes)
         } else {
-            summary = L("已移到垃圾桶 %@ 個項目（%@）。", result.count, bytes)
+            let moved = result.count - deleted.count
+            summary = (moved > 0 ? L("已移到垃圾桶 %@ 個項目（%@）。", moved, formatBytes(result.bytes - deleted.bytes)) : "")
+                + (deleted.count > 0 ? L("已永久刪除 %@ 個項目。", deleted.count) : "")
         }
         let hint = offerEmptyTrash && result.count > 0 ? L("清空垃圾桶後才會真正釋放空間。") : ""
         banner = ResultBanner(message: summary + hint, failures: result.failures,
@@ -196,9 +199,10 @@ final class JunkModel: ScanModel {
     var selectedSize: Int64 { selectedItems.reduce(0) { $0 + $1.size } }
     var total: Int64 { categories.reduce(0) { $0 + $1.size } }
     /// How many chosen items are in /Library and need the administrator password.
-    var selectedSystemCount: Int { selectedItems.filter(\.isSystem).count }
-    var selectionIncludesPermanent: Bool {
-        categories.contains { $0.permanent && $0.items.contains { selected.contains($0.id) } }
+    var selectedSystemCount: Int { selectedItems.filter { $0.isSystem && $0.snapshot == nil }.count }
+    var selectedSnapshotCount: Int { selectedItems.filter { $0.snapshot != nil }.count }
+    var selectionIncludesTrash: Bool {
+        categories.contains { $0.permanent && $0.items.contains { $0.snapshot == nil && selected.contains($0.id) } }
     }
 
     func prune(_ isGone: (URL) -> Bool) {
@@ -226,7 +230,7 @@ final class JunkModel: ScanModel {
                 let scanner = JunkScanner(
                     home: home, runningBundleIDs: running, installedBundleIDs: installed.bundleIDs,
                     installedTeamIDs: installed.teamIDs, installedCommands: AppInventory.installedCommands(home: home),
-                    systemRoot: systemRoot
+                    systemRoot: systemRoot, snapshotDates: { LocalSnapshots.list() ?? [] }
                 ) { NSWorkspace.shared.urlForApplication(withBundleIdentifier: $0) != nil }
                 return scanner.scan(progress: progress)
             }
@@ -238,21 +242,24 @@ final class JunkModel: ScanModel {
     @discardableResult func clean() -> Task<Void, Never> {
         let trashIDs = Set(categories.filter(\.permanent).flatMap(\.items).map(\.id))
         let chosen = selectedItems
-        let asAdmin = chosen.filter(\.isSystem).map { (url: $0.url, size: $0.size) }
+        let snapshots = chosen.compactMap(\.snapshot)
+        let asAdmin = chosen.filter { $0.isSystem && $0.snapshot == nil }.map { (url: $0.url, size: $0.size) }
         let toTrash = chosen.filter { !trashIDs.contains($0.id) && !$0.isSystem }.map { (url: $0.url, size: $0.size) }
-        let toDelete = chosen.filter { trashIDs.contains($0.id) }.map { (url: $0.url, size: $0.size) }
+        let toDelete = chosen.filter { trashIDs.contains($0.id) && $0.snapshot == nil }.map { (url: $0.url, size: $0.size) }
         let cleaner = Cleaner(home: app.home)
         let currentCategories = categories
         let currentSelection = selected
         return Task {
             // Items needing the password go first, so cancelling the prompt leaves everything untouched.
             var combined = CleanResult()
-            if !asAdmin.isEmpty {
-                guard let result = await offMain({ cleaner.moveToTrashAsAdmin(asAdmin, run: Shell.runAsAdmin) }) else { return }
-                combined.merge(result)
+            var deleted = CleanResult()
+            if !asAdmin.isEmpty || !snapshots.isEmpty {
+                guard let result = await offMain({ cleaner.cleanAsAdmin(asAdmin, snapshots: snapshots) }) else { return }
+                combined.merge(result.moved)
+                deleted.merge(result.deleted)
             }
             let moved = await offMain { cleaner.moveToTrash(toTrash) }
-            let deleted = await offMain { cleaner.deleteFromTrash(toDelete) }
+            deleted.merge(await offMain { cleaner.deleteFromTrash(toDelete) })
             combined.merge(moved)
             combined.merge(deleted)
             let failed = Set(combined.failures.map(\.path))
@@ -263,7 +270,7 @@ final class JunkModel: ScanModel {
                     defaultSelected: category.defaultSelected, permanent: category.permanent, items: kept)
             }
             selected = selected.intersection(failed)
-            app.report(combined, offerEmptyTrash: combined.count > deleted.count)
+            app.report(combined, deleted: deleted, offerEmptyTrash: combined.count > deleted.count)
         }
     }
 }
@@ -677,9 +684,9 @@ final class AppsModel: ScanModel {
         leftovers = []
         selectedLeftovers = []
         isLoadingLeftovers = true
-        let home = app.home
+        let home = app.home, installed = apps
         Task {
-            let found = await offMain { AppInventory.leftovers(for: info, home: home) }
+            let found = await offMain { AppInventory.leftovers(for: info, installedApps: installed, home: home) }
             guard chosen?.id == info.id else { return }
             leftovers = found
             selectedLeftovers = Set(found.map(\.id))

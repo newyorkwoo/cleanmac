@@ -22,6 +22,8 @@ public struct StartupItem: Identifiable, Hashable, Sendable {
     public let runAtLoad: Bool
     public let keepAlive: Bool
     public var disabled: Bool
+    /// What the program is started with, leaving out its own name.
+    public var arguments: [String] = []
 
     public var displayName: String {
         guard let program else { return label }
@@ -81,7 +83,8 @@ public enum StartupManager {
         return StartupItem(
             label: label, domain: domain, plistURL: url, program: program,
             runAtLoad: (plist["RunAtLoad"] as? Bool) ?? false, keepAlive: keepAlive,
-            disabled: (plist["Disabled"] as? Bool) ?? false
+            disabled: (plist["Disabled"] as? Bool) ?? false,
+            arguments: Array(((plist["ProgramArguments"] as? [String]) ?? []).dropFirst())
         )
     }
 
