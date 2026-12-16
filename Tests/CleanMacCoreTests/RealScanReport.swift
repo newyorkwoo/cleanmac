@@ -7,8 +7,9 @@ import XCTest
 final class RealScanReport: XCTestCase {
     func testUninstallLeftoversReport() throws {
         try XCTSkipUnless(ProcessInfo.processInfo.environment["CLEANMAC_REAL_SCAN"] == "1")
-        for app in AppInventory.scan() {
-            let items = AppInventory.leftovers(for: app)
+        let apps = AppInventory.scan()
+        for app in apps {
+            let items = AppInventory.leftovers(for: app, installedApps: apps)
             let system = items.filter(\.isSystem)
             print("[\(app.bundleID)] \(items.count) leftovers, \(system.count) system")
             for item in system { print("  \(item.url.path)") }

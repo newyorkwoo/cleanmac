@@ -11,7 +11,7 @@ struct JunkView: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            PageHeader(title: L("垃圾檔案"), subtitle: L("快取、記錄檔和各種殘留。風險較高的類別預設不勾選。")) {
+            PageHeader(title: L("垃圾檔案"), subtitle: L("快取、記錄檔、系統資料和各種殘留。風險較高的類別預設不勾選。")) {
                 ScanButton(model: model) { model.scan() }
             }
             Divider()
@@ -30,18 +30,36 @@ struct JunkView: View {
             }
             SelectionFooter(count: model.selectedItems.count, size: model.selectedSize, actionTitle: L("清理")) { confirm = true }
         }
-        .alert(L("要清理 %@ 個項目（%@）嗎？", model.selectedItems.count, formatBytes(model.selectedSize)), isPresented: $confirm) {
+        .junkConfirmation(isPresented: $confirm, model: model)
+    }
+}
+
+extension View {
+    /// Confirms cleaning the junk selection, and says which part of it can't be undone or needs a password.
+    func junkConfirmation(isPresented: Binding<Bool>, model: JunkModel) -> some View {
+        alert(L("要清理 %@ 個項目（%@）嗎？", model.selectedItems.count, formatBytes(model.selectedSize)), isPresented: isPresented) {
             Button(L("清理"), role: .destructive) { model.clean() }
             Button(L("取消"), role: .cancel) {}
         } message: {
-            Text((model.selectionIncludesPermanent
-                  ? L("其他項目會移到垃圾桶，但勾選的「垃圾桶」項目會永久刪除，無法復原。")
-                  : L("項目會移到垃圾桶，清空前都可以救回。"))
-                 + (model.selectedSystemCount > 0
-                    ? "\n\n" + L("其中 %@ 個是系統項目：需要管理者密碼，相關背景服務也會停止，之後放回原位時同樣需要密碼。", model.selectedSystemCount)
-                    : ""))
+            Text(junkConfirmationText(for: model))
         }
     }
+}
+
+@MainActor func junkConfirmationText(for model: JunkModel) -> String {
+    var parts: [String] = []
+    if model.selectionIncludesTrash {
+        parts.append(L("其他項目會移到垃圾桶，但勾選的「垃圾桶」項目會永久刪除，無法復原。"))
+    } else if model.selectedItems.count > model.selectedSnapshotCount {
+        parts.append(L("項目會移到垃圾桶，清空前都可以救回。"))
+    }
+    if model.selectedSnapshotCount > 0 {
+        parts.append(L("勾選的 %@ 個 Time Machine 本機快照會永久刪除，無法復原，並且需要管理者密碼。", model.selectedSnapshotCount))
+    }
+    if model.selectedSystemCount > 0 {
+        parts.append(L("其中 %@ 個是系統項目：需要管理者密碼，相關背景服務也會停止，之後放回原位時同樣需要密碼。", model.selectedSystemCount))
+    }
+    return parts.joined(separator: "\n\n")
 }
 
 private struct JunkCategoryRow: View {
@@ -72,9 +90,11 @@ private struct JunkCategoryRow: View {
                             .help(L("系統項目，需要管理者密碼"))
                             .accessibilityLabel(L("系統項目，需要管理者密碼"))
                     }
-                    Text(formatBytes(item.size)).font(.callout).monospacedDigit().foregroundStyle(.secondary)
+                    Text(item.snapshot == nil ? formatBytes(item.size) : L("大小不明")).font(.callout).monospacedDigit().foregroundStyle(.secondary)
                 }
-                .contextMenu { Button(L("在 Finder 中顯示")) { revealInFinder(item.url) } }
+                .contextMenu {
+                    if item.snapshot == nil { Button(L("在 Finder 中顯示")) { revealInFinder(item.url) } }
+                }
             }
         } label: {
             HStack(spacing: 10) {
@@ -96,7 +116,7 @@ private struct JunkCategoryRow: View {
                     Text(category.detail).font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                 }
                 Spacer(minLength: 12)
-                Text(formatBytes(category.size)).monospacedDigit()
+                Text(category.items.allSatisfy { $0.snapshot != nil } ? L("大小不明") : formatBytes(category.size)).monospacedDigit()
             }
             .padding(.vertical, 3)
         }

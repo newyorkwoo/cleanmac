@@ -9,6 +9,8 @@ public struct JunkItem: Identifiable, Hashable, Sendable {
     public let inUse: Bool
     /// In /Library, so removing it takes an administrator password.
     public var isSystem = false
+    /// The date of a Time Machine local snapshot. `url` is then only a label: there is no file, and the size is unknown.
+    public var snapshot: String?
 }
 
 public struct JunkCategory: Identifiable, Sendable {
@@ -50,6 +52,10 @@ public struct JunkScanner: Sendable {
     /// Where system-wide leftovers are looked for. nil leaves /Library out of the scan.
     public let systemRoot: URL?
 
+    /// Where "Install macOS" apps are looked for, when system items are scanned at all.
+    public let applicationsFolder: URL
+    private let snapshotDates: @Sendable () -> [String]
+
     private static let browsers: [(path: String, bundleID: String)] = [
         ("Google/Chrome", "com.google.chrome"),
         ("Firefox/Profiles", "org.mozilla.firefox"),
@@ -78,6 +84,8 @@ public struct JunkScanner: Sendable {
         installedTeamIDs: Set<String> = [],
         installedCommands: Set<String> = [],
         systemRoot: URL? = nil,
+        applicationsFolder: URL = URL(fileURLWithPath: "/Applications"),
+        snapshotDates: @escaping @Sendable () -> [String] = { [] },
         isInstalled: @escaping @Sendable (String) -> Bool
     ) {
         self.home = home
@@ -88,6 +96,8 @@ public struct JunkScanner: Sendable {
         self.installedTeamIDs = installedTeamIDs
         self.installedCommands = installedCommands
         self.systemRoot = systemRoot
+        self.applicationsFolder = applicationsFolder
+        self.snapshotDates = snapshotDates
     }
 
     public func scan(progress: ProgressHandler? = nil) -> [JunkCategory] {
@@ -95,7 +105,9 @@ public struct JunkScanner: Sendable {
             (L("使用者快取"), userCaches), (L("瀏覽器快取"), browserCaches), (L("記錄檔"), logs),
             (L("Xcode 建置快取"), xcodeBuildCaches), (L("開發工具快取"), developerCaches),
             (L("Xcode 封存與裝置支援"), xcodeArchives), (L("已下載的安裝檔"), oldInstallers),
-            (L("iOS 裝置備份"), iosBackups), (L("已移除 App 的殘留"), orphans), (L("垃圾桶"), trash),
+            (L("iOS 裝置備份"), iosBackups), (L("已移除 App 的殘留"), orphans),
+            (L("系統快取與記錄檔"), systemCaches), (L("macOS 安裝程式"), macOSInstallers),
+            (L("iPhone／iPad 韌體"), deviceFirmware), (L("Time Machine 本機快照"), localSnapshots), (L("垃圾桶"), trash),
         ]
         var categories: [JunkCategory] = []
         for (name, build) in builders {
@@ -272,6 +284,70 @@ public struct JunkScanner: Sendable {
         if let first = parts.first?.lowercased(), ["group", "groups", "systemgroup"].contains(first) { parts.removeFirst() }
         let id = parts.joined(separator: ".")
         return id.range(of: #"^[A-Za-z][A-Za-z0-9-]*(\.[A-Za-z0-9_-]+){2,}$"#, options: .regularExpression) != nil ? id : nil
+    }
+
+    // MARK: - System data
+
+    /// Parts of macOS that don't carry Apple's prefix.
+    private static let systemDataExclusions: Set<String> = [
+        "colorsync", "desktop pictures", "windowserver", "xsan", "hidfw-crashlogs", "diagnosticreports", "crashreporter",
+        "lkdc-setup.log", "mcxtools.log", "cleanmac",
+    ]
+
+    private func systemCaches() -> JunkCategory {
+        var urls: [URL] = []
+        if let systemRoot {
+            for folder in ["Caches", "Logs"] {
+                urls += children(at: systemRoot.appendingPathComponent(folder)).filter { url in
+                    let name = url.lastPathComponent
+                    if name.hasPrefix(".") || Self.systemDataExclusions.contains(name.lowercased()) || isServiceOwned(url) { return false }
+                    // Leftovers of removed software have a category of their own.
+                    return folder == "Logs" || !(Self.identifier(in: name).map(isOrphan) ?? false)
+                }
+            }
+            urls += children(at: systemRoot.appendingPathComponent(PathGuard.reportFolder)).filter {
+                (try? $0.resourceValues(forKeys: [.isRegularFileKey]).isRegularFile) == true
+            }
+            let pathGuard = PathGuard(home: home, systemRoot: systemRoot)
+            urls = urls.filter { (try? pathGuard.checkSystemItem($0)) != nil }
+        }
+        return category("system-cache", "系統快取與記錄檔", "所有使用者共用的快取、記錄檔和診斷報告，位於 /Library。需要時會重新產生，macOS 自己的項目不會列入。", "gearshape.2", on: false, urls.map {
+            JunkItem(url: $0, name: $0.path, size: FileWalker.allocatedSize(of: $0),
+                     inUse: runningBundleIDs.contains($0.lastPathComponent.lowercased()), isSystem: true)
+        })
+    }
+
+    /// Folders of macOS's service accounts (such as _windowserver). The service couldn't create its folder again.
+    private func isServiceOwned(_ url: URL) -> Bool {
+        var info = stat()
+        guard lstat(url.path, &info) == 0 else { return true }
+        return info.st_uid != 0 && info.st_uid < 500
+    }
+
+    private func macOSInstallers() -> JunkCategory {
+        let urls = systemRoot == nil ? [] : children(at: applicationsFolder).filter {
+            $0.pathExtension.lowercased() == "app"
+                && Bundle(url: $0)?.bundleIdentifier?.lowercased().hasPrefix("com.apple.installassistant.") == true
+        }
+        return category("macos-installers", "macOS 安裝程式", "「應用程式」中的「安裝 macOS」App，通常超過 10 GB。升級完成後就不需要，之後可以重新下載。", "arrow.down.app", on: false, urls.map {
+            let id = Bundle(url: $0)?.bundleIdentifier?.lowercased() ?? ""
+            return JunkItem(url: $0, name: $0.lastPathComponent, size: FileWalker.allocatedSize(of: $0),
+                            inUse: runningBundleIDs.contains(id), isSystem: true)
+        })
+    }
+
+    private func deviceFirmware() -> JunkCategory {
+        let urls = ["iPhone", "iPad", "iPod"].flatMap { children(of: "Library/iTunes/\($0) Software Updates") }
+            .filter { $0.pathExtension.lowercased() == "ipsw" }
+        return category("device-firmware", "iPhone／iPad 韌體", "更新或回復裝置時下載的韌體檔（.ipsw），需要時會重新下載。", "ipad.and.iphone", on: false, urls.map { item($0) })
+    }
+
+    private func localSnapshots() -> JunkCategory {
+        let items = (systemRoot == nil ? [] : snapshotDates()).sorted().map {
+            JunkItem(url: URL(fileURLWithPath: LocalSnapshots.path(for: $0)), name: LocalSnapshots.displayName(for: $0),
+                     size: 0, inUse: false, isSystem: true, snapshot: $0)
+        }
+        return JunkCategory(id: "snapshots", title: "Time Machine 本機快照", detail: "存放在這台 Mac 上的備份快照，刪除後無法復原，也不能再從這些時間點還原檔案。外接磁碟上的備份不受影響。空間不足時 macOS 也會自動刪除。", symbol: "clock.arrow.circlepath", defaultSelected: false, permanent: true, items: items)
     }
 
     private func trash() -> JunkCategory {

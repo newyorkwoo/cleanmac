@@ -16,9 +16,12 @@ public struct PathGuard: Sendable {
     public let home: String
     private let systemRoot: URL
 
-    /// Folders in /Library whose direct children an uninstall may remove with an administrator password.
+    /// Folders in /Library whose direct children may be removed with an administrator password.
     static let launchFolders = ["LaunchAgents", "LaunchDaemons"]
     static let systemFolders = ["Application Support", "Caches", "Logs", "Preferences", "PrivilegedHelperTools"] + launchFolders
+
+    /// Crash and diagnostic reports: only the report files, never the folders macOS keeps beside them.
+    static let reportFolder = "Logs/DiagnosticReports"
 
     /// The folder itself may not be removed, though items inside it may.
     private static let keepFolder = [
@@ -41,14 +44,15 @@ public struct PathGuard: Sendable {
         self.systemRoot = systemRoot
     }
 
-    /// Kept apart from `check` so only an uninstall can reach these paths, never a scan's result.
-    /// Allows direct children of `systemFolders` only, and nothing in Apple's namespace.
+    /// Kept apart from `check` so only items marked as system items, which need a password, reach these paths.
+    /// Allows direct children of `systemFolders` and report files only, and nothing in Apple's namespace.
     public func checkSystemItem(_ url: URL) throws {
         let reject = SafetyError.protectedPath(url.path)
         if url.path.split(separator: "/").contains("..") { throw reject }
         let name = url.lastPathComponent.lowercased()
         if name.hasPrefix("com.apple.") { throw reject }
         let parent = Self.canonical(url.deletingLastPathComponent()).lowercased()
+        if Self.canonical(systemRoot.appendingPathComponent(Self.reportFolder)).lowercased() == parent, !url.pathExtension.isEmpty { return }
         guard let folder = Self.systemFolders.first(where: {
             Self.canonical(systemRoot.appendingPathComponent($0)).lowercased() == parent
         }) else { throw reject }
@@ -260,6 +264,45 @@ public struct Cleaner: Sendable {
             }
         }
         return result
+    }
+
+    /// Moves system items to the Trash and deletes Time Machine snapshots behind one password prompt.
+    /// Returns nil when the prompt is cancelled, with nothing changed.
+    public func cleanAsAdmin(
+        _ items: [(url: URL, size: Int64)],
+        snapshots: [String],
+        run: (String) -> Shell.Output = Shell.runAsAdmin,
+        listSnapshots: () -> [String]? = LocalSnapshots.list
+    ) -> (moved: CleanResult, deleted: CleanResult)? {
+        let deleteSnapshots = LocalSnapshots.deleteCommand(for: snapshots)
+        var ran = false
+        var moved = CleanResult()
+        if !items.isEmpty {
+            guard let result = moveToTrashAsAdmin(items, run: { command in
+                ran = true
+                return run(deleteSnapshots.map { $0 + "; " + command } ?? command)
+            }) else { return nil }
+            moved = result
+        }
+        var deleted = CleanResult()
+        guard !snapshots.isEmpty else { return (moved, deleted) }
+        if let deleteSnapshots, !ran {
+            let output = run(deleteSnapshots + "; true")
+            if !output.ok, output.err.contains("-128") { return nil }
+        }
+
+        // What is still listed is the record of what was deleted. Without a list, nothing is claimed.
+        let remaining = listSnapshots().map(Set.init)
+        for date in snapshots {
+            let path = LocalSnapshots.path(for: date)
+            if let remaining, LocalSnapshots.isDate(date), !remaining.contains(date) {
+                deleted.count += 1
+                deleted.removedPaths.append(path)
+            } else {
+                deleted.failures.append(.init(path: path, message: L("無法刪除本機快照。")))
+            }
+        }
+        return (moved, deleted)
     }
 
     /// launchd keeps a job running after its plist is gone, so it has to be stopped first.
