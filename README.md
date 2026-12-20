@@ -41,10 +41,13 @@ swift test                     # 執行測試（需要完整的 Xcode）
 | 大型檔案 | 依大小或日期列出個人檔案 |
 | 重複檔案 | 以 SHA-256 比對內容，每組至少保留一份 |
 | 相似照片 | 以裝置端 Vision 分析找出近乎相同的照片 |
+| 隱私清理 | 清除 Safari、Chrome、Edge、Brave、Vivaldi、Arc、Chromium 和 Firefox 的瀏覽記錄、Cookie 與上次開啟的分頁。預設都不勾選，瀏覽器執行中不會處理 |
 | 磁碟地圖 | 以方塊圖呈現空間用量，可逐層查看 |
 | 記憶體 | 用量、記憶體壓力、占用最多的程序，以及執行 `purge` 釋放快取。可在設定（⌘,）中開啟自動清除：關閉大量使用記憶體的 App 時、可用記憶體低於閾值時、電腦喚醒後，每三分鐘最多一次 |
 | 開機項目 | 停用或啟用 LaunchAgents／Daemons，管理登入項目 |
 | 應用程式 | 依名稱、大小或上次使用排序。解除安裝時會深度清除相關資料，包含 `/Library` 中的系統項目、背景服務和輔助工具 |
+| 擴充功能 | 列出第三方的快速查看、Spotlight、音訊外掛、系統設定面板、螢幕保護程式、服務與輸入方式，可移除自己帳號中的項目 |
+| 系統維護 | 檢查磁碟、清除 DNS 快取、重建 Spotlight 索引、更新「打開檔案的應用程式」清單、重置快速查看、重新啟動 Finder 和 Dock、清除列印佇列 |
 | 安全檢查 | SIP、Gatekeeper、FileVault、防火牆、軟體更新、App 簽章與可疑開機項目 |
 | 檔案粉碎 | 以隨機資料覆寫後刪除 |
 | 選單列 | 顯示記憶體用量（百分比或容量），隨時查看記憶體、CPU 與磁碟狀態 |
@@ -66,6 +69,8 @@ swift test                     # 執行測試（需要完整的 Xcode）
 - `purge` 只清除檔案快取。macOS 本來就會自動管理記憶體，效果通常短暫。
 - 自動清除記憶體會在 `/etc/sudoers.d/cleanmac-purge` 加入一條規則，只允許目前帳號不需密碼執行 `/usr/sbin/purge`。可在設定中按「移除授權」刪除；刪除 CleanMac 前也請先移除。
 - 內建於 App 中的背景項目（SMAppService）無法在此列出，請到系統設定調整。
+- Firefox 的瀏覽記錄和書籤存在同一個檔案，所以只能清除它的 Cookie 與分頁，瀏覽記錄請在 Firefox 中清除。
+- `/Library` 中的擴充功能只會列出，不能在此移除。瀏覽器擴充功能不會列出。
 - 深度解除安裝不會依安裝套件的檔案清單刪除，也不會移除安裝記錄（receipts），所以名稱對不上 App 的檔案可能會留下。
 
 ## English
@@ -96,10 +101,13 @@ Use the picker at the bottom left of the sidebar to switch between 繁體中文,
 | Large Files | Lists personal files by size or date |
 | Duplicate Files | Compares contents with SHA-256 and keeps at least one copy in each group |
 | Similar Photos | Finds near-identical photos using on-device Vision analysis |
+| Privacy | Clears browsing history, cookies and last open tabs in Safari, Chrome, Edge, Brave, Vivaldi, Arc, Chromium and Firefox. Nothing starts checked, and a running browser is never touched. Firefox history shares a file with bookmarks, so clear it in Firefox |
 | Disk Map | Shows space usage as a treemap you can drill into |
 | Memory | Usage, memory pressure, top processes, and running `purge` to free caches. Settings (⌘,) can free memory automatically when a memory-heavy app quits, when free memory drops below a threshold, or after waking, at most once every three minutes |
 | Startup Items | Disables or enables LaunchAgents and LaunchDaemons, and manages login items |
 | Applications | Sorts by name, size or last used. Uninstalling also removes related data, including system items, background services and helper tools in `/Library` |
+| Extensions | Lists third-party Quick Look, Spotlight and audio plug-ins, System Settings panes, screen savers, services and input methods, and removes those in your own account. Items in `/Library` are listed only |
+| Maintenance | Checks the disk, flushes the DNS cache, rebuilds the Spotlight index, refreshes the "Open With" list, resets Quick Look, restarts Finder and the Dock, and clears the print queue |
 | Security Check | SIP, Gatekeeper, FileVault, firewall, software updates, app signatures, and suspicious startup items |
 | File Shredder | Overwrites files with random data, then deletes them |
 | Menu Bar | Shows memory usage (as a percentage or amount), plus memory, CPU and disk status at any time |
