@@ -19,11 +19,14 @@
 ```sh
 scripts/package.sh --install   # 建置、產生 dist/CleanMac.dmg 並安裝（請先結束 App）
 scripts/package.sh             # 只產生 .app 和 .dmg
+scripts/package.sh --release   # 產生要公開發布的 .dmg（需先 commit 所有修改）
 swift test                     # 執行測試（需要完整的 Xcode）
 ```
 
 腳本會用這台 Mac 上的 Apple Development 憑證簽署，所以重新建置後不必重新授權；沒有憑證時會改用臨時簽署。
 這個簽署只適合自己使用：App 未經 Apple 公證，分享給別人時 macOS 會阻擋。
+
+公開發布請用 `--release`。開發憑證含有你的電子郵件，這個選項會改用臨時簽署，並顯示版本與 SHA-256。
 
 ## 語言
 
