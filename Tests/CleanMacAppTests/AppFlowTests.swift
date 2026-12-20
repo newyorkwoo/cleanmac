@@ -142,6 +142,46 @@ final class AppFlowTests: XCTestCase {
         XCTAssertTrue(app.duplicates.groups.isEmpty)
     }
 
+    /// Files copied straight out of a Time Machine backup keep its "everyone deny delete" ACL.
+    func testDuplicatesCopiedFromTimeMachineCanBeRemoved() async throws {
+        let payload = random(1_500_000)
+        let keep = try write("Documents/restored/a/data.bin", data: payload)
+        try FileManager.default.setAttributes([.modificationDate: Date(timeIntervalSinceNow: -86_400)], ofItemAtPath: keep.path)
+        let copy = try write("Documents/restored/b/data.bin", data: payload)
+        let folder = copy.deletingLastPathComponent()
+        func chmod(_ args: String...) { XCTAssertTrue(Shell.run("/bin/chmod", args).ok) }
+        func acl(_ url: URL) -> String { Shell.run("/bin/ls", ["-lde", url.path]).out }
+        let fileRule = "everyone deny write,delete,append,writeattr,writeextattr,chown"
+        let folderRule = "everyone deny add_file,delete,add_subdirectory,delete_child,writeattr,writeextattr,chown"
+        for url in [keep, copy] { chmod("+a", fileRule, url.path) }
+        chmod("+a", folderRule, folder.path)
+        defer { _ = Shell.run("/bin/chmod", ["-RN", home.path]) }
+        let folderBefore = acl(folder).split(separator: "\n").dropFirst()
+
+        app.duplicates.scan()
+        await app.duplicates.waitUntilDone()
+        app.duplicates.autoSelect()
+        await app.duplicates.clean().value
+
+        XCTAssertEqual(app.lastResult?.failures.map(\.message), [])
+        XCTAssertFalse(FileManager.default.fileExists(atPath: copy.path))
+        XCTAssertTrue(acl(keep).contains("deny"), "the kept copy is untouched")
+        XCTAssertEqual(acl(folder).split(separator: "\n").dropFirst(), folderBefore, "the folder gets its ACL back")
+        let trashed = try XCTUnwrap(app.lastResult?.trashedURLs.first)
+        XCTAssertFalse(acl(trashed).contains("deny"), "otherwise the Trash could not be emptied")
+    }
+
+    /// Any other deny rule was set on purpose, so it still blocks removal.
+    func testOtherDenyRulesAreRespected() throws {
+        let file = try write("Documents/locked.bin", data: random(1000))
+        XCTAssertTrue(Shell.run("/bin/chmod", ["+a", "everyone deny delete", file.path]).ok)
+        defer { _ = Shell.run("/bin/chmod", ["-N", file.path]) }
+        let result = Cleaner(home: home).moveToTrash([(file, 1000)])
+        XCTAssertEqual(result.failures.count, 1)
+        XCTAssertTrue(FileManager.default.fileExists(atPath: file.path))
+        XCTAssertTrue(Shell.run("/bin/ls", ["-le", file.path]).out.contains("deny delete"))
+    }
+
     func testLargeFileFlow() async throws {
         let big = try write("Movies/film.mov", data: random(3_000_000))
         app.large.minimumMB = 1
