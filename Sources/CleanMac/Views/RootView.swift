@@ -38,10 +38,13 @@ struct RootView: View {
         case .large: LargeFilesView(model: model.large)
         case .duplicates: DuplicatesView(model: model.duplicates)
         case .photos: PhotosView(model: model.photos)
+        case .privacy: PrivacyView(model: model.privacy)
         case .diskMap: DiskMapView(model: model.diskMap)
         case .memory: MemoryView(model: model.memory)
         case .startup: StartupView(model: model.startup)
         case .apps: AppsView(model: model.apps)
+        case .plugins: PluginsView(model: model.plugins)
+        case .maintenance: MaintenanceView(model: model.maintenance)
         case .security: SecurityView(model: model.security)
         case .shredder: ShredderView(model: model.shredder)
         }
@@ -53,8 +56,8 @@ private struct SidebarView: View {
 
     private let sections: [(String, [Page])] = [
         (L("總覽"), [.dashboard]),
-        (L("清理"), [.junk, .large, .duplicates, .photos, .diskMap]),
-        (L("優化"), [.memory, .startup, .apps]),
+        (L("清理"), [.junk, .large, .duplicates, .photos, .privacy, .diskMap]),
+        (L("優化"), [.memory, .startup, .apps, .plugins, .maintenance]),
         (L("保護"), [.security, .shredder]),
     ]
 

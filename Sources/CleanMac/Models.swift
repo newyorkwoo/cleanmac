@@ -4,7 +4,7 @@ import Observation
 import SwiftUI
 
 enum Page: String, CaseIterable, Identifiable {
-    case dashboard, junk, large, duplicates, photos, diskMap, memory, startup, apps, security, shredder
+    case dashboard, junk, large, duplicates, photos, privacy, diskMap, memory, startup, apps, plugins, maintenance, security, shredder
 
     var id: String { rawValue }
 
@@ -15,10 +15,13 @@ enum Page: String, CaseIterable, Identifiable {
         case .large: return L("大型檔案")
         case .duplicates: return L("重複檔案")
         case .photos: return L("相似照片")
+        case .privacy: return L("隱私清理")
         case .diskMap: return L("磁碟地圖")
         case .memory: return L("記憶體")
         case .startup: return L("開機項目")
         case .apps: return L("應用程式")
+        case .plugins: return L("擴充功能")
+        case .maintenance: return L("系統維護")
         case .security: return L("安全檢查")
         case .shredder: return L("檔案粉碎")
         }
@@ -31,10 +34,13 @@ enum Page: String, CaseIterable, Identifiable {
         case .large: return "doc.badge.ellipsis"
         case .duplicates: return "doc.on.doc"
         case .photos: return "photo.on.rectangle"
+        case .privacy: return "hand.raised"
         case .diskMap: return "square.grid.3x3.square"
         case .memory: return "memorychip"
         case .startup: return "power"
         case .apps: return "square.grid.2x2"
+        case .plugins: return "puzzlepiece.extension"
+        case .maintenance: return "wrench.and.screwdriver"
         case .security: return "checkmark.shield"
         case .shredder: return "scissors"
         }
@@ -81,6 +87,9 @@ final class AppModel {
     @ObservationIgnored lazy var large = LargeFilesModel(app: self)
     @ObservationIgnored lazy var duplicates = DuplicatesModel(app: self)
     @ObservationIgnored lazy var photos = PhotosModel(app: self)
+    @ObservationIgnored lazy var privacy = PrivacyModel(app: self)
+    @ObservationIgnored lazy var plugins = PluginsModel(app: self)
+    @ObservationIgnored lazy var maintenance = MaintenanceModel(app: self)
     @ObservationIgnored lazy var diskMap = DiskMapModel(app: self)
     @ObservationIgnored lazy var memory = MemoryModel(app: self)
     @ObservationIgnored lazy var startup = StartupModel(app: self)
@@ -132,6 +141,8 @@ final class AppModel {
         large.prune(isGone)
         duplicates.prune(isGone)
         photos.prune(isGone)
+        privacy.prune(isGone)
+        plugins.prune(isGone)
         apps.prune(isGone)
         diskMap.prune(removedPaths)
     }

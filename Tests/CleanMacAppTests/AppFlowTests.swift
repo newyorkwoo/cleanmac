@@ -182,6 +182,102 @@ final class AppFlowTests: XCTestCase {
         XCTAssertTrue(Shell.run("/bin/ls", ["-le", file.path]).out.contains("deny delete"))
     }
 
+    func testPrivacyFlowKeepsBookmarksAndPasswords() async throws {
+        let chrome = "Library/Application Support/Google/Chrome/Default/"
+        let firefox = "Library/Application Support/Firefox/Profiles/abc.default/"
+        let removed = try ["History", "History-journal", "Network/Cookies", "Sessions/Tabs_1"].map { try write(chrome + $0, data: random(5000)) }
+        let kept = try ["Bookmarks", "Login Data", "Web Data", "Preferences"].map { try write(chrome + $0, data: random(5000)) }
+            + [try write(firefox + "places.sqlite", data: random(5000)), try write("Library/Safari/Bookmarks.plist", data: random(5000))]
+        let safari = try write("Library/Safari/History.db", data: random(5000))
+        try write(firefox + "cookies.sqlite", data: random(5000))
+
+        app.privacy.isRunning = { _ in false }
+        app.privacy.scan()
+        await app.privacy.waitUntilDone()
+        XCTAssertTrue(app.privacy.selected.isEmpty, "nothing starts checked")
+        XCTAssertEqual(app.privacy.browsers.map(\.name), ["Safari", "Google Chrome", "Firefox"])
+        let listed = Set(app.privacy.items.flatMap(\.files).map(\.url.lastPathComponent))
+        XCTAssertTrue(listed.isDisjoint(with: kept.map(\.lastPathComponent)), "\(listed)")
+        try render(.privacy)
+
+        app.privacy.selected = Set(app.privacy.items.filter { $0.bundleID == "com.google.Chrome" }.map(\.id))
+        app.privacy.isRunning = { $0 == "com.google.Chrome" }
+        await app.privacy.clean().value
+        XCTAssertEqual(app.banner?.isError, true)
+        for url in removed { XCTAssertTrue(FileManager.default.fileExists(atPath: url.path), "an open browser is left alone") }
+
+        app.privacy.isRunning = { _ in false }
+        await app.privacy.clean().value
+        XCTAssertEqual(app.lastResult?.failures.map(\.message), [])
+        for url in removed { XCTAssertFalse(FileManager.default.fileExists(atPath: url.path), url.path) }
+        for url in kept + [safari] { XCTAssertTrue(FileManager.default.fileExists(atPath: url.path), url.path) }
+        XCTAssertEqual(app.privacy.browsers.map(\.name), ["Safari", "Firefox"])
+        XCTAssertTrue(app.privacy.selected.isEmpty)
+    }
+
+    func testPrivacyIgnoresLinkedProfiles() throws {
+        try write("elsewhere/History", data: random(100))
+        let chrome = home.appendingPathComponent("Library/Application Support/Google/Chrome")
+        try FileManager.default.createDirectory(at: chrome, withIntermediateDirectories: true)
+        try FileManager.default.createSymbolicLink(
+            at: chrome.appendingPathComponent("Profile 1"), withDestinationURL: home.appendingPathComponent("elsewhere"))
+        XCTAssertTrue(PrivacyScanner.scan(home: home).isEmpty)
+    }
+
+    func testPluginsListThirdPartyAndRemoveOnlyUserItems() async throws {
+        func bundle(_ path: String, id: String) throws -> URL {
+            try write(path + "/Contents/Info.plist", data: try PropertyListSerialization.data(
+                fromPropertyList: ["CFBundleIdentifier": id], format: .xml, options: 0)).deletingLastPathComponent().deletingLastPathComponent()
+        }
+        let mine = try bundle("Library/QuickLook/Mine.qlgenerator", id: "com.example.mine")
+        _ = try bundle("Library/Screen Savers/Apple.saver", id: "com.apple.saver")
+        try write("Library/Services/notes.txt", data: random(10))
+        let shared = try bundle("system/PreferencePanes/Shared.prefPane", id: "com.example.shared")
+
+        let items = PluginScanner.scan(home: home, systemRoot: home.appendingPathComponent("system"))
+        XCTAssertEqual(items.map(\.name), ["Mine", "Shared"])
+        XCTAssertEqual(items.map(\.isSystem), [false, true])
+        app.plugins.items = items
+        app.plugins.hasScanned = true
+        try render(.plugins)
+        for item in items { await app.plugins.remove(item).value }
+        XCTAssertFalse(FileManager.default.fileExists(atPath: mine.path))
+        XCTAssertTrue(FileManager.default.fileExists(atPath: shared.path))
+        XCTAssertEqual(app.plugins.items.map(\.name), ["Shared"])
+    }
+
+    func testMaintenanceCommandsAndOutcomes() async throws {
+        for task in MaintenanceTask.allCases {
+            for command in task.commands {
+                XCTAssertTrue(FileManager.default.isExecutableFile(atPath: command[0]), command[0])
+            }
+            var ran: [String] = []
+            let outcome = task.run(
+                asUser: { ran.append(([$0] + $1).joined(separator: " ")); return .init(status: 0, out: "", err: "") },
+                asAdmin: { ran.append($0); return .init(status: 0, out: "", err: "") })
+            XCTAssertEqual(outcome, .done)
+            XCTAssertEqual(ran.count, task.needsAdmin ? 1 : task.commands.count)
+        }
+        XCTAssertEqual(MaintenanceTask.flushDNS.run(asAdmin: { _ in .init(status: 1, out: "", err: "canceled (-128)") }), .cancelled)
+        XCTAssertEqual(MaintenanceTask.verifyDisk.run(asUser: { _, _ in
+            .init(status: 0, out: "The volume was found to have minor issues that can be repaired.", err: "")
+        }), .foundIssues, "diskutil succeeds even when it finds problems")
+        var attempts = 0
+        XCTAssertEqual(MaintenanceTask.restartFinder.run(asUser: { _, _ in
+            attempts += 1
+            return .init(status: 1, out: "", err: "no\n")
+        }), .failed("no"))
+        XCTAssertEqual(attempts, 1, "stops at the first failure")
+
+        app.maintenance.perform = { $0 == .verifyDisk ? .done : .failed("boom") }
+        await app.maintenance.run(.verifyDisk).value
+        XCTAssertEqual(app.maintenance.finished, [.verifyDisk])
+        try render(.maintenance)
+        await app.maintenance.run(.flushDNS).value
+        XCTAssertEqual(app.banner?.isError, true)
+        XCTAssertNil(app.maintenance.running)
+    }
+
     func testLargeFileFlow() async throws {
         let big = try write("Movies/film.mov", data: random(3_000_000))
         app.large.minimumMB = 1
