@@ -67,6 +67,29 @@ final class AdversarialTests: XCTestCase {
         }
     }
 
+    func testLinksAreResolvedEvenWhenPartOfThePathIsMissing() throws {
+        // Foundation leaves the whole path unresolved here, so each of these once looked harmless.
+        let pathGuard = PathGuard(home: home)
+        let outside = home.deletingLastPathComponent().appendingPathComponent("outside")
+        try fm.createDirectory(at: outside, withIntermediateDirectories: true)
+        try fm.createSymbolicLink(at: home.appendingPathComponent("out"), withDestinationURL: outside)
+        try fm.createSymbolicLink(at: home.appendingPathComponent("dangling"), withDestinationURL: outside.appendingPathComponent("later"))
+        try fm.createSymbolicLink(atPath: home.appendingPathComponent("relative").path, withDestinationPath: "../outside")
+        try fm.createSymbolicLink(at: home.appendingPathComponent("ssh"), withDestinationURL: home.appendingPathComponent(".ssh"))
+        try fm.createSymbolicLink(atPath: home.appendingPathComponent("loop").path, withDestinationPath: "loop")
+        for path in ["out/missing/file", "dangling/file", "relative/missing/file", "ssh/id_rsa", "loop/file"] {
+            XCTAssertThrowsError(try pathGuard.check(home.appendingPathComponent(path)), path)
+        }
+        XCTAssertNoThrow(try pathGuard.check(home.appendingPathComponent("missing/folder/file")))
+        XCTAssertNoThrow(try pathGuard.check(home.appendingPathComponent("loop")), "a link itself can still be removed")
+    }
+
+    func testLinkResolutionMatchesFoundationForExistingPaths() throws {
+        for path in ["/", "/tmp", "/var/db", "/private/var/db", "/etc/hosts", "/usr/bin", "/Applications", "/Library/Caches", home.path] {
+            XCTAssertEqual(PathGuard.resolvingLinks(path), URL(fileURLWithPath: path).resolvingSymlinksInPath().path, path)
+        }
+    }
+
     func testGuardFuzzNeverApprovesAnythingOutsideTheAllowList() {
         let pathGuard = PathGuard(home: home)
         let parts = ["..", ".", "", "Library", "library", "LIBRARY", "Caches", "Keychains", ".ssh", ".gnupg", "Documents", "Desktop",
