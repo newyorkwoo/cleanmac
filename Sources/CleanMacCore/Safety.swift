@@ -333,17 +333,32 @@ public struct Cleaner: Sendable {
         for item in items {
             do {
                 try pathGuard.check(item.url)
-                var resulting: NSURL?
-                try FileManager.default.trashItem(at: item.url, resultingItemURL: &resulting)
+                let resulting = try trash(item.url)
                 result.count += 1
                 result.bytes += item.size
                 result.removedPaths.append(item.url.path)
-                if let url = resulting as URL? { result.trashedURLs.append(url) }
+                if let url = resulting { result.trashedURLs.append(url) }
             } catch {
                 result.failures.append(.init(path: item.url.path, message: error.localizedDescription))
             }
         }
         return result
+    }
+
+    private func trash(_ url: URL) throws -> URL? {
+        func move() throws -> URL? {
+            var resulting: NSURL?
+            try FileManager.default.trashItem(at: url, resultingItemURL: &resulting)
+            return resulting as URL?
+        }
+        do {
+            return try move()
+        } catch {
+            // Only in the home folder: on other volumes the lock may be guarding a real backup.
+            guard PathGuard.canonical(url).lowercased().hasPrefix(pathGuard.home.lowercased() + "/"),
+                  let moved = try BackupLock.lifting(for: url, move) else { throw error }
+            return moved
+        }
     }
 
     /// Permanently removes direct children of the Trash folder. Not undoable.
