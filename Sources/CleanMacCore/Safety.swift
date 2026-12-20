@@ -94,9 +94,39 @@ public struct PathGuard: Sendable {
     static func canonical(_ url: URL) -> String {
         let standard = url.standardizedFileURL
         guard standard.path != "/" else { return "/" }
-        let parent = standard.deletingLastPathComponent().resolvingSymlinksInPath()
+        // An unknown location gets a path that no rule allows and that never equals another one.
+        let resolved = resolvingLinks(standard.deletingLastPathComponent().path) ?? "/unresolvable/\(UUID().uuidString)"
+        let parent = URL(fileURLWithPath: resolved, isDirectory: true)
         let joined = parent.appendingPathComponent(standard.lastPathComponent).path
         return joined.hasSuffix("/") && joined != "/" ? String(joined.dropLast()) : joined
+    }
+
+    /// Follows every symlink, one component at a time. Foundation's `resolvingSymlinksInPath` resolves nothing
+    /// at all when any part of the path is missing, which would let "/Volumes/<boot drive>/…" pass as an
+    /// external disk. Returns nil when a component can't be examined or the links loop.
+    static func resolvingLinks(_ path: String) -> String? {
+        var pending = Array(path.split(separator: "/").map(String.init).reversed())
+        var resolved: [String] = []
+        var linksLeft = 40
+        while let part = pending.popLast() {
+            if part == "." { continue }
+            if part == ".." { _ = resolved.popLast(); continue }
+            let candidate = "/" + (resolved + [part]).joined(separator: "/")
+            var info = stat()
+            guard lstat(candidate, &info) == 0 else {
+                guard errno == ENOENT || errno == ENOTDIR else { return nil }
+                resolved.append(part) // missing, so it can't be a link
+                continue
+            }
+            guard info.st_mode & S_IFMT == S_IFLNK else { resolved.append(part); continue }
+            linksLeft -= 1
+            guard linksLeft >= 0, let target = try? FileManager.default.destinationOfSymbolicLink(atPath: candidate) else { return nil }
+            if target.hasPrefix("/") { resolved = [] }
+            pending += target.split(separator: "/").map(String.init).reversed()
+        }
+        // Same short form as Foundation: /var, /tmp and /etc are links into /private.
+        if resolved.count > 1, resolved[0] == "private", ["var", "tmp", "etc"].contains(resolved[1]) { resolved.removeFirst() }
+        return "/" + resolved.joined(separator: "/")
     }
 }
 
