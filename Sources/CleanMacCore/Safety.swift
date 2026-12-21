@@ -358,9 +358,14 @@ public struct Cleaner: Sendable {
     }
 
     /// Moves items to the Trash so that anything removed here can be put back.
-    public func moveToTrash(_ items: [(url: URL, size: Int64)]) -> CleanResult {
+    public func moveToTrash(_ items: [(url: URL, size: Int64)], progress: ProgressHandler? = nil) -> CleanResult {
         var result = CleanResult()
-        for item in items {
+        var lastReport = Date.distantPast
+        for (index, item) in items.enumerated() {
+            if let progress, Date().timeIntervalSince(lastReport) >= 0.1 {
+                lastReport = Date()
+                progress(L("正在移到垃圾桶 %@/%@", index + 1, items.count))
+            }
             do {
                 try pathGuard.check(item.url)
                 let resulting = try trash(item.url)

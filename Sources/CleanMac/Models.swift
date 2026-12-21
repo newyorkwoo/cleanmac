@@ -174,6 +174,9 @@ final class AppModel {
 class ScanModel {
     @ObservationIgnored unowned let app: AppModel
     var isScanning = false
+    /// True while the selection is being removed, which can take minutes on an external disk.
+    var isCleaning = false
+    var isBusy: Bool { isScanning || isCleaning }
     var hasScanned = false
     var status = ""
     @ObservationIgnored private var task: Task<Void, Never>?
@@ -185,13 +188,24 @@ class ScanModel {
     }
 
     func launch(_ body: @escaping @MainActor () async -> Void) {
-        guard !isScanning else { return }
+        guard !isBusy else { return }
         isScanning = true
         status = L("正在掃瞄…")
         task = Task {
             await body()
             isScanning = false
             hasScanned = true
+        }
+    }
+
+    /// Runs one removal at a time: a second one would find its files already gone and report them all as failures.
+    func launchCleaning(_ body: @escaping @MainActor () async -> Void) -> Task<Void, Never> {
+        guard !isBusy else { return Task {} }
+        isCleaning = true
+        status = L("正在清理…")
+        return Task {
+            await body()
+            isCleaning = false
         }
     }
 
@@ -260,7 +274,7 @@ final class JunkModel: ScanModel {
         let cleaner = Cleaner(home: app.home)
         let currentCategories = categories
         let currentSelection = selected
-        return Task {
+        return launchCleaning { [self, progress] in
             // Items needing the password go first, so cancelling the prompt leaves everything untouched.
             var combined = CleanResult()
             var deleted = CleanResult()
@@ -269,7 +283,7 @@ final class JunkModel: ScanModel {
                 combined.merge(result.moved)
                 deleted.merge(result.deleted)
             }
-            let moved = await offMain { cleaner.moveToTrash(toTrash) }
+            let moved = await offMain { cleaner.moveToTrash(toTrash, progress: progress) }
             deleted.merge(await offMain { cleaner.deleteFromTrash(toDelete) })
             combined.merge(moved)
             combined.merge(deleted)
@@ -325,8 +339,8 @@ final class LargeFilesModel: ScanModel {
     @discardableResult func clean() -> Task<Void, Never> {
         let chosen = files.filter { selected.contains($0.id) }.map { (url: $0.url, size: $0.size) }
         let cleaner = Cleaner(home: app.home)
-        return Task {
-            let result = await offMain { cleaner.moveToTrash(chosen) }
+        return launchCleaning { [self, progress] in
+            let result = await offMain { cleaner.moveToTrash(chosen, progress: progress) }
             let failed = Set(result.failures.map(\.path))
             files.removeAll { selected.contains($0.id) && !failed.contains($0.id) }
             selected = selected.intersection(failed)
@@ -390,8 +404,8 @@ final class DuplicatesModel: ScanModel {
     @discardableResult func clean() -> Task<Void, Never> {
         let chosen = selectedFiles.map { (url: $0.url, size: $0.size) }
         let cleaner = Cleaner(home: app.home)
-        return Task {
-            let result = await offMain { cleaner.moveToTrash(chosen) }
+        return launchCleaning { [self, progress] in
+            let result = await offMain { cleaner.moveToTrash(chosen, progress: progress) }
             let failed = Set(result.failures.map(\.path))
             let removed = selected.subtracting(failed)
             groups = groups.compactMap { group in
@@ -459,8 +473,8 @@ final class PhotosModel: ScanModel {
     @discardableResult func clean() -> Task<Void, Never> {
         let chosen = selectedPhotos.map { (url: $0.url, size: $0.size) }
         let cleaner = Cleaner(home: app.home)
-        return Task {
-            let result = await offMain { cleaner.moveToTrash(chosen) }
+        return launchCleaning { [self, progress] in
+            let result = await offMain { cleaner.moveToTrash(chosen, progress: progress) }
             let failed = Set(result.failures.map(\.path))
             let removed = selected.subtracting(failed)
             groups = groups.compactMap { group in

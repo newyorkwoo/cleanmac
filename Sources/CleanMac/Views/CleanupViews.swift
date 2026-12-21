@@ -15,7 +15,7 @@ struct JunkView: View {
                 ScanButton(model: model) { model.scan() }
             }
             Divider()
-            if model.isScanning {
+            if model.isBusy {
                 ScanProgress(status: model.status)
             } else if !model.hasScanned {
                 ContentUnavailableView(L("尚未掃瞄"), systemImage: "trash.circle", description: Text(L("掃瞄只會計算大小，不會刪除任何檔案。")))
@@ -28,7 +28,7 @@ struct JunkView: View {
                     JunkCategoryRow(category: category, selected: $model.selected)
                 }
             }
-            SelectionFooter(count: model.selectedItems.count, size: model.selectedSize, actionTitle: L("清理")) { confirm = true }
+            SelectionFooter(count: model.selectedItems.count, size: model.selectedSize, isBusy: model.isBusy, actionTitle: L("清理")) { confirm = true }
         }
         .junkConfirmation(isPresented: $confirm, model: model)
     }
@@ -144,7 +144,7 @@ struct LargeFilesView: View {
                 ScanButton(model: model) { model.scan() }
             }
             Divider()
-            if model.isScanning {
+            if model.isBusy {
                 ScanProgress(status: model.status)
             } else if !model.hasScanned {
                 ContentUnavailableView(L("尚未掃瞄"), systemImage: "doc.badge.ellipsis")
@@ -168,7 +168,7 @@ struct LargeFilesView: View {
                     ))
                 }
             }
-            SelectionFooter(count: model.selected.count, size: model.selectedSize) { confirm = true }
+            SelectionFooter(count: model.selected.count, size: model.selectedSize, isBusy: model.isBusy) { confirm = true }
         }
         .trashConfirmation(isPresented: $confirm, count: model.selected.count, size: model.selectedSize) { model.clean() }
     }
@@ -194,7 +194,7 @@ struct DuplicatesView: View {
                 ScanButton(model: model) { model.scan() }
             }
             Divider()
-            if model.isScanning {
+            if model.isBusy {
                 ScanProgress(status: model.status)
             } else if !model.hasScanned {
                 ContentUnavailableView(L("尚未掃瞄"), systemImage: "doc.on.doc", description: Text(L("存在雲端、尚未下載的檔案會略過。")))
@@ -216,7 +216,7 @@ struct DuplicatesView: View {
                     }
                 }
             }
-            SelectionFooter(count: model.selected.count, size: model.selectedSize, action: { confirm = true }) {
+            SelectionFooter(count: model.selected.count, size: model.selectedSize, isBusy: model.isBusy, action: { confirm = true }) {
                 Button(L("自動勾選（每組保留最舊的一份）")) { model.autoSelect() }
                     .disabled(model.groups.isEmpty)
                 Button(L("全部取消")) { model.selected = [] }
@@ -241,7 +241,7 @@ struct PhotosView: View {
                 ScanButton(model: model) { model.scan() }
             }
             Divider()
-            if model.isScanning {
+            if model.isBusy {
                 ScanProgress(status: model.status)
             } else if !model.hasScanned {
                 ContentUnavailableView(L("尚未掃瞄"), systemImage: "photo.on.rectangle")
@@ -270,7 +270,7 @@ struct PhotosView: View {
                     .padding(20)
                 }
             }
-            SelectionFooter(count: model.selected.count, size: model.selectedSize, action: { confirm = true }) {
+            SelectionFooter(count: model.selected.count, size: model.selectedSize, isBusy: model.isBusy, action: { confirm = true }) {
                 Button(L("自動勾選（每組保留最佳的一張）")) { model.autoSelect() }
                     .disabled(model.groups.isEmpty)
                 Button(L("全部取消")) { model.selected = [] }

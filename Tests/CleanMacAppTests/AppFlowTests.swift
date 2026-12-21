@@ -416,6 +416,29 @@ final class AppFlowTests: XCTestCase {
         }
     }
 
+    func testPressingDeleteAgainWhileCleaningChangesNothing() async throws {
+        let photos = try (0..<60).map { i in
+            let url = try write("Pictures/p\(i).jpg", data: random(1000))
+            return PhotoRecord(url: url, size: 1000, pixelWidth: 10, pixelHeight: 10, modified: nil)
+        }
+        app.photos.groups = [PhotoGroup(id: "g", photos: photos)]
+        app.photos.hasScanned = true
+        app.photos.autoSelect()
+        let first = app.photos.clean()
+        XCTAssertTrue(app.photos.isCleaning, "the page shows progress right away")
+        let second = app.photos.clean()
+        app.photos.scan()
+        XCTAssertFalse(app.photos.isScanning, "a scan can't start in the middle of a removal")
+        await second.value
+        await first.value
+        XCTAssertFalse(app.photos.isCleaning)
+        XCTAssertEqual(app.lastResult?.count, 59)
+        XCTAssertEqual(app.banner?.failures.count, 0)
+        XCTAssertEqual(app.banner?.isError, false)
+        XCTAssertTrue(app.photos.groups.isEmpty)
+        XCTAssertTrue(FileManager.default.fileExists(atPath: photos[0].url.path))
+    }
+
     func testDuplicateKeepOneInvariantUnderRandomClicks() throws {
         func file(_ g: Int, _ i: Int) -> FileRecord { FileRecord(url: home.appendingPathComponent("d\(g)-\(i)"), size: 10, modified: Date(timeIntervalSince1970: TimeInterval(i))) }
         app.duplicates.groups = (0..<20).map { g in

@@ -164,6 +164,8 @@ let translationTable: [String: [String]] = [
     "檔案粉碎": ["文件粉碎", "ファイルシュレッダー", "File Shredder", "파일 파쇄", "Concisor fasciculorum"],
     "檢查系統防護、可疑開機項目、App 簽章和軟體更新。這不是防毒軟體，沒有惡意程式資料庫；惡意程式防護仍由 macOS 內建的 XProtect 負責。": ["检查系统防护、可疑开机项目、App 签名和软件更新。这不是杀毒软件，没有恶意程序数据库；恶意程序防护仍由 macOS 内置的 XProtect 负责。", "システム保護、疑わしい起動項目、App の署名、ソフトウェアアップデートをチェックします。ウイルス対策ソフトではなく、マルウェアデータベースはありません。マルウェア対策は引き続き macOS 内蔵の XProtect が担当します。", "Checks system protections, suspicious startup items, app signatures and software updates. This isn't antivirus and has no malware database. XProtect, built into macOS, still handles malware protection.", "시스템 보호, 의심스러운 시동 항목, 앱 서명 및 소프트웨어 업데이트를 검사합니다. 백신 프로그램이 아니며 악성 프로그램 데이터베이스가 없습니다. 악성 프로그램 방어는 macOS에 내장된 XProtect가 담당합니다.", "Tutelam systematis, res initii suspectas, signa applicationum et renovationes inspicit. Non est antivirus nec datorum malignorum copiam habet; XProtect in macOS contra maligna tuetur."],
     "檢查系統防護、可疑開機項目和更新": ["检查系统防护、可疑开机项目和更新", "システム保護、疑わしい起動項目、アップデートをチェック", "Checks system protections, suspicious startup items and updates", "시스템 보호, 의심스러운 시동 항목 및 업데이트 검사", "Tutelam, res initii suspectas et renovationes inspicit"],
+    "正在清理…": ["正在清理…", "クリーンアップ中…", "Cleaning…", "정리 중…", "Purgatur…"],
+    "正在移到垃圾桶 %@/%@": ["正在移到废纸篓 %@/%@", "ゴミ箱に移動中 %@/%@", "Moving to Trash %@/%@", "휴지통으로 이동 중 %@/%@", "In cistam moventur %@/%@"],
     "正在分析照片 %@/%@": ["正在分析照片 %@/%@", "写真を分析中 %@/%@", "Analyzing photos %@/%@", "사진 분석 중 %@/%@", "Imagines examinantur %@/%@"],
     "正在掃瞄%@": ["正在扫描%@", "%@をスキャン中", "Scanning %@", "%@ 스캔 중", "Scrutatur: %@"],
     "正在掃瞄…": ["正在扫描…", "スキャン中…", "Scanning…", "스캔 중…", "Scrutatur…"],
