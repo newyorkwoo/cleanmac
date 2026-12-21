@@ -51,8 +51,8 @@ final class PrivacyModel: ScanModel {
         }
         let targets = chosen.flatMap(\.files).map { (url: $0.url, size: $0.size) }
         let cleaner = Cleaner(home: app.home)
-        return Task {
-            let result = await offMain { cleaner.moveToTrash(targets) }
+        return launchCleaning { [self, progress] in
+            let result = await offMain { cleaner.moveToTrash(targets, progress: progress) }
             app.report(result) // also prunes this page
         }
     }

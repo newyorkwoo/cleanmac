@@ -13,7 +13,7 @@ struct PrivacyView: View {
                 ScanButton(model: model) { model.scan() }
             }
             Divider()
-            if model.isScanning {
+            if model.isBusy {
                 ScanProgress(status: model.status)
             } else if !model.hasScanned {
                 ContentUnavailableView(L("尚未掃瞄"), systemImage: "hand.raised", description: Text(L("Firefox 的瀏覽記錄和書籤存在同一個檔案，請在 Firefox 中清除。")))
@@ -35,7 +35,7 @@ struct PrivacyView: View {
                     }
                 }
             }
-            SelectionFooter(count: model.selectedItems.count, size: model.selectedSize, action: { confirm = true }) {
+            SelectionFooter(count: model.selectedItems.count, size: model.selectedSize, isBusy: model.isBusy, action: { confirm = true }) {
                 Button(L("全部取消")) { model.selected = [] }
                     .disabled(model.selected.isEmpty)
             }

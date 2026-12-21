@@ -33,6 +33,7 @@ struct DashboardView: View {
                         }
                         if model.junk.selectedSize > 0, !model.isSmartScanning {
                             Button(L("清理建議的垃圾檔案（%@）", formatBytes(model.junk.selectedSize))) { confirmClean = true }
+                                .disabled(model.junk.isBusy)
                         }
                     }
                 }

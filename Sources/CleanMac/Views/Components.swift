@@ -66,6 +66,7 @@ struct ScanButton: View {
         } else {
             Button(model.hasScanned ? L("重新掃瞄") : title, action: action)
                 .buttonStyle(.borderedProminent)
+                .disabled(model.isCleaning)
         }
     }
 }
@@ -101,6 +102,8 @@ struct FolderChooser: View {
 struct SelectionFooter<Extra: View>: View {
     let count: Int
     let size: Int64
+    /// Locks the selection while a scan or removal is working on it.
+    var isBusy = false
     var actionTitle = L("移到垃圾桶")
     let action: () -> Void
     @ViewBuilder var extra: Extra
@@ -109,11 +112,11 @@ struct SelectionFooter<Extra: View>: View {
         HStack(spacing: 12) {
             Text(count > 0 ? L("已選取 %@ 個項目，共 %@", count, formatBytes(size)) : L("尚未選取項目"))
                 .font(.callout).foregroundStyle(.secondary).monospacedDigit()
-            extra
+            extra.disabled(isBusy)
             Spacer()
             Button(actionTitle, role: .destructive, action: action)
                 .buttonStyle(.borderedProminent)
-                .disabled(count == 0)
+                .disabled(count == 0 || isBusy)
         }
         .padding(.horizontal, 20)
         .padding(.vertical, 12)
@@ -122,8 +125,8 @@ struct SelectionFooter<Extra: View>: View {
 }
 
 extension SelectionFooter where Extra == EmptyView {
-    init(count: Int, size: Int64, actionTitle: String = L("移到垃圾桶"), action: @escaping () -> Void) {
-        self.init(count: count, size: size, actionTitle: actionTitle, action: action) { EmptyView() }
+    init(count: Int, size: Int64, isBusy: Bool = false, actionTitle: String = L("移到垃圾桶"), action: @escaping () -> Void) {
+        self.init(count: count, size: size, isBusy: isBusy, actionTitle: actionTitle, action: action) { EmptyView() }
     }
 }
 
